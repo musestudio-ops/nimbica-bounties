@@ -1,0 +1,31 @@
+# Example: pair the webhook handler with a GitHub Actions deployment.
+# The handler POSTs the deploy summary JSON to DEPLOY_HOOK_URL.
+# Point DEPLOY_HOOK_URL at a repository_dispatch endpoint (or any CI hook)
+# and this workflow runs the actual deployment build.
+#
+# repository_dispatch endpoint:
+#   POST https://api.github.com/repos/<owner>/<repo>/dispatches
+#   Authorization: Bearer <token with repo scope>
+#   { "event_type": "deploy", "client_payload": { ...summary... } }
+# Adapt triggerDeploy's payload mapping in src/deploy.ts if your hook
+# expects a different envelope.
+name: Deploy on webhook
+
+on:
+  repository_dispatch:
+    types: [deploy]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.client_payload.sha }}
+      - name: Build
+        run: |
+          echo "Deploying ${{ github.event.client_payload.repo }} @ ${{ github.event.client_payload.sha }}"
+          echo "Reason: ${{ github.event.client_payload.reason }}"
+          # npm ci && npm run build
+      - name: Publish
+        run: echo "Replace with your publish step (hosting CLI, rsync, container push, ...)"

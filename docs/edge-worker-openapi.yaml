@@ -1,0 +1,239 @@
+openapi: 3.1.0
+info:
+  title: Edge Worker API
+  version: 1.0.0
+  description: >
+    Management, test, and cache-purge APIs for edge worker request/response
+    transformers. See edge-worker-api-reference.md for semantics and rules.
+servers:
+  - url: https://api.nimbica.com
+security:
+  - bearerAuth: []
+paths:
+  /v1/workers/{workerId}/transform/request:
+    post:
+      operationId: testRequestTransform
+      summary: Dry-run a request transformer
+      parameters:
+        - $ref: "#/components/parameters/WorkerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestTransformInput"
+      responses:
+        "200":
+          description: Patch and effective request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestTransformResult"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /v1/workers/{workerId}/transform/response:
+    post:
+      operationId: testResponseTransform
+      summary: Dry-run a response transformer
+      parameters:
+        - $ref: "#/components/parameters/WorkerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResponseTransformInput"
+      responses:
+        "200":
+          description: Patch and effective response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResponseTransformResult"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /v1/cache/purge/paths:
+    post:
+      operationId: purgePaths
+      summary: Purge cached responses by path (max 100, idempotent)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paths]
+              properties:
+                paths:
+                  type: array
+                  maxItems: 100
+                  items: { type: string, pattern: "^/" }
+      responses:
+        "200": { $ref: "#/components/responses/PurgeOk" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /v1/cache/purge/tags:
+    post:
+      operationId: purgeTags
+      summary: Purge cached responses by cache tag (idempotent)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tags]
+              properties:
+                tags:
+                  type: array
+                  maxItems: 100
+                  items: { type: string, maxLength: 128 }
+      responses:
+        "200": { $ref: "#/components/responses/PurgeOk" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: "Scopes: workers:read, workers:write, workers:invoke, cache:purge"
+  parameters:
+    WorkerId:
+      name: workerId
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    PurgeOk:
+      description: Purge accepted
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              purged: { type: integer }
+              requestId: { type: string }
+    BadRequest: { description: "Bad request (see error.code)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Unauthorized: { description: "Missing or invalid token", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Forbidden: { description: "Token lacks required scope", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    NotFound: { description: "Worker not found", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Unprocessable: { description: "Semantically invalid patch (e.g. body_not_available)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    RateLimited: { description: "Rate limited; honor Retry-After", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            requestId: { type: string }
+            details: { type: object }
+    Context:
+      type: object
+      properties:
+        requestId: { type: string }
+        zone: { type: string }
+        colo: { type: string }
+        timestamp: { type: string, format: date-time }
+        geo:
+          type: object
+          properties:
+            country: { type: string, description: "ISO 3166-1 alpha-2; XX when unknown" }
+            region: { type: string }
+            city: { type: string }
+        client:
+          type: object
+          properties:
+            ip: { type: string }
+            asn: { type: integer }
+            tlsVersion: { type: string }
+            httpVersion: { type: string }
+    HttpRequest:
+      type: object
+      required: [method, url]
+      properties:
+        method: { type: string }
+        url: { type: string, format: uri }
+        headers: { type: object, additionalProperties: { type: string } }
+        cookies: { type: object, additionalProperties: { type: string } }
+        body: { type: ["string", "null"] }
+    HttpResponse:
+      type: object
+      required: [status]
+      properties:
+        status: { type: integer, minimum: 100, maximum: 599 }
+        headers: { type: object }
+        body: { type: ["string", "null"] }
+        bodyOmitted: { type: boolean }
+        cache:
+          type: object
+          properties:
+            status: { type: string, enum: [HIT, MISS, BYPASS, STALE] }
+            ageSeconds: { type: number }
+    RequestPatch:
+      type: object
+      properties:
+        url: { type: string, format: uri }
+        headers: { type: object, additionalProperties: { type: ["string", "null"] } }
+        cacheKey: { type: string }
+        origin: { type: string }
+        respond:
+          type: ["object", "null"]
+          properties:
+            status: { type: integer, minimum: 100, maximum: 599 }
+            headers: { type: object, additionalProperties: { type: string } }
+            body: { type: string }
+    ResponsePatch:
+      type: object
+      properties:
+        status: { type: integer, minimum: 100, maximum: 599 }
+        headers: { type: object }
+        body: { type: string }
+        cache:
+          type: object
+          properties:
+            ttlSeconds: { type: number, minimum: 0 }
+            staleWhileRevalidateSeconds: { type: number, minimum: 0 }
+            tags:
+              type: array
+              maxItems: 32
+              items: { type: string, maxLength: 128 }
+    RequestTransformInput:
+      type: object
+      required: [request]
+      properties:
+        context: { $ref: "#/components/schemas/Context" }
+        request: { $ref: "#/components/schemas/HttpRequest" }
+    RequestTransformResult:
+      type: object
+      properties:
+        patch: { $ref: "#/components/schemas/RequestPatch" }
+        effectiveRequest: { $ref: "#/components/schemas/HttpRequest" }
+        durationMs: { type: number }
+    ResponseTransformInput:
+      type: object
+      required: [request, response]
+      properties:
+        context: { $ref: "#/components/schemas/Context" }
+        request: { $ref: "#/components/schemas/HttpRequest" }
+        response: { $ref: "#/components/schemas/HttpResponse" }
+    ResponseTransformResult:
+      type: object
+      properties:
+        patch: { $ref: "#/components/schemas/ResponsePatch" }
+        effectiveResponse: { $ref: "#/components/schemas/HttpResponse" }
+        durationMs: { type: number }
